@@ -16,7 +16,7 @@ const path = require('node:path');
 
 const NODE_DIR = path.join(__dirname, '..');
 const SERVER_JS = path.join(NODE_DIR, 'server.js');
-const MEOW = '{C5F37DA0-274E-4837-9B7C-9BB79FE85D9D}';
+const MEOW = '{090F924F-E135-55B2-AE5A-F74E5777D923}';
 const UNKNOWN = '{00000000-0000-0000-0000-000000000000}';
 
 // server.js reads input_methods/*/ime.json from process.cwd(), while the
@@ -89,7 +89,7 @@ const initMsg = (id, seqNum) => ({ method: 'init', id, isWindows8Above: true, is
 test('an ime.json without guid does not break a sibling service', async () => {
   const root = makeImeTree([
     ['emojime', { name: 'no-guid', moduleName: 'index' }],
-    ['meow', { name: '喵喵輸入法', guid: MEOW, moduleName: 'index' }],
+    ['meow', { name: '喵喵輸入法(node)', guid: MEOW, moduleName: 'index' }],
   ]);
   const b = startBackend(root);
   try {

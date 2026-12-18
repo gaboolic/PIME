@@ -89,7 +89,7 @@ cd ..\..\..
 if "%BUILD_GO%"=="1" (
     echo "Start building go-backend"
     call go-backend\build.bat
-    if %ERRORLEVEL% neq 0 exit /b %ERRORLEVEL%
+    if errorlevel 1 exit /b 1
 )
 
 

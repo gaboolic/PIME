@@ -7,6 +7,20 @@
 
 !insertmacro LANG_STRING INST_TYPE_STD "Standard installation"
 !insertmacro LANG_STRING INST_TYPE_FULL "Full installation"
+!insertmacro LANG_STRING ARM64_REQUIRED_MESSAGE "This build does not contain the ARM64X text service. Use an ARM64-enabled installer."
+!ifdef PIME_BUILD_GO
+!insertmacro LANG_STRING INST_TYPE_GO "Go and selected input methods"
+!insertmacro LANG_STRING GO_SECTION_GROUP "Input method modules with Go"
+!insertmacro LANG_STRING GO_MEOW "Meow"
+!insertmacro LANG_STRING GO_SIMPLE_PINYIN "Simple Pinyin"
+!insertmacro LANG_STRING GO_RIME "Rime"
+!insertmacro LANG_STRING GO_FCITX5 "Fcitx5"
+!insertmacro LANG_STRING GO_SECTION_GROUP_DESC "Input method modules with Go"
+!insertmacro LANG_STRING go_meow_DESC "Install the Go Meow input method module."
+!insertmacro LANG_STRING go_simple_pinyin_DESC "Install the Go Simple Pinyin input method module."
+!insertmacro LANG_STRING go_rime_DESC "Install the Go Rime input method module."
+!insertmacro LANG_STRING go_fcitx5_DESC "Install the Go Fcitx5 input method module."
+!endif
 !insertmacro LANG_STRING MB_REBOOT_REQUIRED "A reboot is required to complete the uninstallation。$\r$\nDo you want to reboot now? (Select $\"No$\" if you want to reboot at a later time)"
 !insertmacro LANG_STRING PRODUCT_PAGE "PIME project home page"
 !insertmacro LANG_STRING PRODUCT_PUBLISHER "PIME development team"

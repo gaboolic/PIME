@@ -130,6 +130,34 @@ function Sync-GoBackendRuntime {
     Write-Host "[INFO] go-backend runtime directory synced."
 }
 
+function Sync-RimeUserAIConfig {
+    param(
+        [string]$SourceConfig,
+        [string]$AppDataPath
+    )
+
+    if (-not $AppDataPath) {
+        Write-Host "[WARN] APPDATA is empty, skipping user ai_config.json sync."
+        return
+    }
+
+    $destinationDir = Join-Path $AppDataPath "PIME\Rime"
+    $destinationConfig = Join-Path $destinationDir "ai_config.json"
+
+    Write-Host "[INFO] Syncing user ai_config.json ..."
+
+    if (-not (Test-Path -LiteralPath $destinationDir)) {
+        New-Item -ItemType Directory -Path $destinationDir -Force | Out-Null
+    }
+
+    if (Test-Path -LiteralPath $destinationConfig) {
+        Write-Host "[INFO] Keeping existing user ai_config.json."
+        return
+    }
+    [System.IO.File]::Copy($SourceConfig, $destinationConfig, $false)
+    Write-Host ("[INFO] User ai_config.json synced to {0}" -f $destinationConfig)
+}
+
 if (-not (Test-Admin)) {
     Restart-Elevated
 }
@@ -150,8 +178,9 @@ $destinationRimeDLL = Join-Path $InstallRoot "input_methods\rime\rime.dll"
 $sourceDataDir = Join-Path $SourceRoot "input_methods\rime\data"
 $sourceIconsDir = Join-Path $SourceRoot "input_methods\rime\icons"
 $sourceIMEJSON = Join-Path $SourceRoot "input_methods\rime\ime.json"
+$sourceAIConfig = Join-Path $SourceRoot "input_methods\rime\ai_config.json"
 
-$sourcePaths = @($sourceServer, $sourceRimeDLL, $sourceDataDir, $sourceIconsDir, $sourceIMEJSON)
+$sourcePaths = @($sourceServer, $sourceRimeDLL, $sourceDataDir, $sourceIconsDir, $sourceIMEJSON, $sourceAIConfig)
 foreach ($path in $sourcePaths) {
     if (-not (Test-Path -LiteralPath $path)) {
         throw "Required source path not found: $path"
@@ -167,6 +196,7 @@ try {
     Stop-PIMELauncher -Path $LauncherPath
 
     Sync-GoBackendRuntime -Source $SourceRoot -Destination $InstallRoot
+    Sync-RimeUserAIConfig -SourceConfig $sourceAIConfig -AppDataPath $env:APPDATA
 
     Write-FileDetails -Label "Destination server.exe (after)" -Path $destinationServer
     Write-FileDetails -Label "Destination rime.dll (after)" -Path $destinationRimeDLL

@@ -16,3 +16,9 @@
 [submodule "McTabimWeb"]
 	path = McTabimWeb
 	url = https://github.com/openvanilla/McTabimWeb.git
+[submodule "go-backend/input_methods/rime/data"]
+	path = go-backend/input_methods/rime/data
+	url = https://github.com/gaboolic/rime-frost
+[submodule "plum"]
+	path = plum
+	url = https://github.com/rime/plum.git

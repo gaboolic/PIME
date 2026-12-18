@@ -10,7 +10,7 @@ const { spawn } = require('node:child_process');
 const path = require('node:path');
 
 const NODE_DIR = path.join(__dirname, '..');
-const MEOW = '{C5F37DA0-274E-4837-9B7C-9BB79FE85D9D}';
+const MEOW = '{090F924F-E135-55B2-AE5A-F74E5777D923}';
 const UNKNOWN = '{00000000-0000-0000-0000-000000000000}';
 
 // Starts server.js the way PIMELauncher does and returns a helper that sends

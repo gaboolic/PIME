@@ -3,11 +3,13 @@
 package rime
 
 import (
+	"fmt"
 	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/EasyIME/pime-go/pime"
 )
@@ -27,6 +29,10 @@ const (
 	ID_SHARED_DIR         = 13
 	ID_USER_DIR           = 14
 	ID_LOG_DIR            = 16
+
+	aiSelectKeys     = "123456789"
+	aiHotkeyKeyCode  = 0x47 // G
+	aiCandidateLimit = 3
 )
 
 type Style struct {
@@ -71,19 +77,38 @@ type rimeBackend interface {
 
 type IME struct {
 	*pime.TextServiceBase
-	iconDir         string
-	style           Style
-	selectKeys      string
-	lastKeyDownCode int
-	lastKeySkip     int
-	lastKeyDownRet  bool
-	lastKeyUpCode   int
-	lastKeyUpRet    bool
-	keyComposing    bool
-	backend         rimeBackend
+	iconDir            string
+	style              Style
+	selectKeys         string
+	lastKeyDownCode    int
+	lastKeySkip        int
+	lastKeyDownRet     bool
+	lastKeyUpCode      int
+	lastKeyUpRet       bool
+	keyComposing       bool
+	backend            rimeBackend
+	aiEnabled          bool
+	aiActive           bool
+	aiPending          bool
+	aiPrompt           string
+	aiCandidates       []string
+	aiCandidateCursor  int
+	aiError            string
+	aiTriggerPending   bool
+	aiConsumeKeyUpCode int
+	aiPreviousCommit   string
+	aiActions          []aiAction
+	aiCurrentAction    *aiAction
+	aiReviewGenerator  func(aiGenerateRequest) ([]string, error)
 }
 
 func New(client *pime.Client) pime.TextService {
+	cfg, err := loadAIConfig()
+	if err != nil {
+		log.Printf("加载 AI 配置失败: %v", err)
+	}
+	generator := newConfiguredAIReviewGenerator(cfg)
+	actions := defaultAIActions(cfg)
 	return &IME{
 		TextServiceBase: pime.NewTextServiceBase(client),
 		style: Style{
@@ -96,6 +121,20 @@ func New(client *pime.Client) pime.TextService {
 			InlinePreedit:      "composition",
 			SoftCursor:         false,
 		},
+		aiEnabled:         generator != nil && len(actions) > 0,
+		aiActions:         actions,
+		aiReviewGenerator: generator,
+	}
+}
+
+func (ime *IME) SetAIReviewGenerator(generator func(aiGenerateRequest) ([]string, error)) {
+	ime.aiReviewGenerator = generator
+	if len(ime.aiActions) == 0 && generator != nil {
+		ime.aiActions = []aiAction{defaultAIAction()}
+	}
+	ime.aiEnabled = generator != nil && len(ime.aiActions) > 0
+	if generator == nil {
+		ime.resetAIState()
 	}
 }
 
@@ -145,6 +184,9 @@ func (ime *IME) onDeactivate(req *pime.Request, resp *pime.Response) *pime.Respo
 }
 
 func (ime *IME) filterKeyDown(req *pime.Request, resp *pime.Response) *pime.Response {
+	if ime.handleAIKeyDownFilter(req, resp) {
+		return resp
+	}
 	if ime.lastKeyDownCode == req.KeyCode {
 		ime.lastKeySkip++
 		if ime.lastKeySkip >= 2 {
@@ -162,6 +204,9 @@ func (ime *IME) filterKeyDown(req *pime.Request, resp *pime.Response) *pime.Resp
 }
 
 func (ime *IME) filterKeyUp(req *pime.Request, resp *pime.Response) *pime.Response {
+	if ime.handleAIKeyUpFilter(req, resp) {
+		return resp
+	}
 	if ime.lastKeyUpCode == req.KeyCode {
 		ime.lastKeyUpCode = 0
 	} else {
@@ -175,6 +220,9 @@ func (ime *IME) filterKeyUp(req *pime.Request, resp *pime.Response) *pime.Respon
 }
 
 func (ime *IME) onKeyDown(req *pime.Request, resp *pime.Response) *pime.Response {
+	if ime.handleAIKeyDown(req, resp) {
+		return resp
+	}
 	if ime.shouldPassThroughModifierOnKey(req, ime.lastKeyDownRet) {
 		resp.ReturnValue = 0
 		return resp
@@ -184,6 +232,9 @@ func (ime *IME) onKeyDown(req *pime.Request, resp *pime.Response) *pime.Response
 }
 
 func (ime *IME) onKeyUp(req *pime.Request, resp *pime.Response) *pime.Response {
+	if ime.handleAIKeyUp(req, resp) {
+		return resp
+	}
 	if ime.shouldPassThroughModifierOnKey(req, ime.lastKeyUpRet) {
 		resp.ReturnValue = 0
 		return resp
@@ -193,6 +244,7 @@ func (ime *IME) onKeyUp(req *pime.Request, resp *pime.Response) *pime.Response {
 }
 
 func (ime *IME) onCompositionTerminated(req *pime.Request, resp *pime.Response) *pime.Response {
+	ime.resetAIState()
 	if req.Forced {
 		ime.destroySession(resp)
 	} else if ime.backend != nil {
@@ -344,6 +396,289 @@ func (ime *IME) processKey(req *pime.Request, isUp bool) bool {
 	return false
 }
 
+func (ime *IME) handleAIKeyDownFilter(req *pime.Request, resp *pime.Response) bool {
+	if req == nil {
+		return false
+	}
+	if ime.aiActive {
+		if ime.isAIHandledKey(req.KeyCode) {
+			ime.aiConsumeKeyUpCode = req.KeyCode
+			resp.ReturnValue = 1
+			return true
+		}
+		ime.resetAIState()
+	}
+	action := ime.matchAIAction(req)
+	if action == nil {
+		return false
+	}
+	ime.aiConsumeKeyUpCode = req.KeyCode
+	ime.triggerAIReview(action)
+	ime.aiTriggerPending = true
+	resp.ReturnValue = 1
+	return true
+}
+
+func (ime *IME) handleAIKeyUpFilter(req *pime.Request, resp *pime.Response) bool {
+	if req == nil {
+		return false
+	}
+	if ime.aiConsumeKeyUpCode != 0 && req.KeyCode == ime.aiConsumeKeyUpCode {
+		if ime.aiActive {
+			ime.fillAIResponse(resp)
+		}
+		resp.ReturnValue = 1
+		return true
+	}
+	if ime.aiActive && ime.isAIHandledKey(req.KeyCode) {
+		ime.fillAIResponse(resp)
+		resp.ReturnValue = 1
+		return true
+	}
+	return false
+}
+
+func (ime *IME) handleAIKeyDown(req *pime.Request, resp *pime.Response) bool {
+	if req == nil {
+		return false
+	}
+	if ime.aiTriggerPending {
+		ime.aiTriggerPending = false
+		if ime.aiActive {
+			ime.fillAIResponse(resp)
+			resp.ReturnValue = 1
+			return true
+		}
+		resp.ReturnValue = boolToInt(ime.onKey(req, resp))
+		return true
+	}
+	if !ime.aiActive {
+		return false
+	}
+	switch {
+	case ime.isAISelectionKey(req.KeyCode):
+		index := req.KeyCode - 0x31
+		if index >= 0 && index < len(ime.aiCandidates) {
+			ime.aiCandidateCursor = index
+			ime.commitAICandidate(resp)
+			resp.ReturnValue = 1
+			return true
+		}
+		ime.fillAIResponse(resp)
+		resp.ReturnValue = 1
+		return true
+	case req.KeyCode == vkUp:
+		if ime.aiCandidateCursor > 0 {
+			ime.aiCandidateCursor--
+		}
+		ime.fillAIResponse(resp)
+		resp.ReturnValue = 1
+		return true
+	case req.KeyCode == vkDown:
+		if ime.aiCandidateCursor < len(ime.aiCandidates)-1 {
+			ime.aiCandidateCursor++
+		}
+		ime.fillAIResponse(resp)
+		resp.ReturnValue = 1
+		return true
+	case req.KeyCode == vkReturn || req.KeyCode == vkSpace:
+		ime.commitAICandidate(resp)
+		resp.ReturnValue = 1
+		return true
+	case req.KeyCode == vkEscape:
+		ime.resetAIState()
+		resp.ReturnValue = boolToInt(ime.onKey(req, resp))
+		return true
+	default:
+		ime.resetAIState()
+		return false
+	}
+}
+
+func (ime *IME) handleAIKeyUp(req *pime.Request, resp *pime.Response) bool {
+	if req == nil {
+		return false
+	}
+	if ime.aiConsumeKeyUpCode != 0 && req.KeyCode == ime.aiConsumeKeyUpCode {
+		ime.aiConsumeKeyUpCode = 0
+		if ime.aiActive {
+			ime.fillAIResponse(resp)
+		}
+		resp.ReturnValue = 1
+		return true
+	}
+	if !ime.aiActive || !ime.isAIHandledKey(req.KeyCode) {
+		return false
+	}
+	ime.fillAIResponse(resp)
+	resp.ReturnValue = 1
+	return true
+}
+
+func (ime *IME) isAIHotkey(req *pime.Request) bool {
+	return ime.matchAIAction(req) != nil
+}
+
+func (ime *IME) matchAIAction(req *pime.Request) *aiAction {
+	if !ime.aiEnabled || ime.aiReviewGenerator == nil || req == nil {
+		return nil
+	}
+	for i := range ime.aiActions {
+		if ime.aiActions[i].matches(req) {
+			return &ime.aiActions[i]
+		}
+	}
+	return nil
+}
+
+func (ime *IME) isAISelectionKey(keyCode int) bool {
+	return keyCode >= 0x31 && keyCode <= 0x39
+}
+
+func (ime *IME) isAIHandledKey(keyCode int) bool {
+	return ime.isAISelectionKey(keyCode) || keyCode == vkUp || keyCode == vkDown || keyCode == vkReturn || keyCode == vkSpace || keyCode == vkEscape
+}
+
+func (ime *IME) triggerAIReview(action *aiAction) bool {
+	if ime.backend == nil || ime.aiReviewGenerator == nil || action == nil {
+		return false
+	}
+	state := ime.backend.State()
+	composition := strings.TrimSpace(state.Composition)
+	inputCandidates := collectAICandidateTexts(state.Candidates, 3)
+	if composition == "" && len(inputCandidates) == 0 {
+		return false
+	}
+
+	ime.aiPending = true
+	ime.aiError = ""
+	generatedCandidates, err := ime.aiReviewGenerator(aiGenerateRequest{
+		PreviousCommit: ime.aiPreviousCommit,
+		Composition:    composition,
+		Candidates:     inputCandidates,
+		Prompt:         action.Prompt,
+	})
+	ime.aiPending = false
+	if err != nil {
+		ime.aiError = err.Error()
+		log.Printf("AI 写好评失败: %v", err)
+		ime.resetAIState()
+		return false
+	}
+
+	normalized := normalizeAICandidates(generatedCandidates)
+	if len(normalized) == 0 {
+		ime.aiError = "empty AI result"
+		log.Println("AI 写好评失败: 未返回候选")
+		ime.resetAIState()
+		return false
+	}
+
+	ime.aiPrompt = composition
+	ime.aiCandidates = normalized
+	ime.aiCandidateCursor = 0
+	ime.aiCurrentAction = action
+	ime.aiActive = true
+	return true
+}
+
+func collectAICandidateTexts(items []candidateItem, limit int) []string {
+	if limit <= 0 {
+		return nil
+	}
+	candidates := make([]string, 0, limit)
+	for _, item := range items {
+		text := strings.TrimSpace(item.Text)
+		if text == "" {
+			continue
+		}
+		candidates = append(candidates, text)
+		if len(candidates) == limit {
+			break
+		}
+	}
+	return candidates
+}
+
+func (ime *IME) fillAIResponse(resp *pime.Response) {
+	if resp == nil {
+		return
+	}
+	cursor := utf8.RuneCountInString(ime.aiPrompt)
+	resp.CompositionString = ime.aiPrompt
+	resp.CursorPos = cursor
+	resp.CompositionCursor = cursor
+	resp.SelStart = 0
+	resp.SelEnd = cursor
+	resp.CandidateList = append([]string(nil), ime.aiCandidates...)
+	resp.CandidateCursor = ime.aiCandidateCursor
+	resp.ShowCandidates = len(ime.aiCandidates) > 0
+	if aiSelectKeys != ime.selectKeys {
+		resp.SetSelKeys = aiSelectKeys
+		ime.selectKeys = aiSelectKeys
+	}
+}
+
+func (ime *IME) commitAICandidate(resp *pime.Response) {
+	if resp == nil || len(ime.aiCandidates) == 0 {
+		return
+	}
+	if ime.aiCandidateCursor < 0 || ime.aiCandidateCursor >= len(ime.aiCandidates) {
+		ime.aiCandidateCursor = 0
+	}
+	resp.CommitString = ime.aiCandidates[ime.aiCandidateCursor]
+	ime.rememberAICommit(resp.CommitString)
+	ime.clearResponse(resp)
+	ime.resetAIState()
+	if ime.backend != nil {
+		ime.backend.ClearComposition()
+	}
+}
+
+func (ime *IME) resetAIState() {
+	ime.aiActive = false
+	ime.aiPending = false
+	ime.aiPrompt = ""
+	ime.aiCandidates = nil
+	ime.aiCandidateCursor = 0
+	ime.aiTriggerPending = false
+	ime.aiConsumeKeyUpCode = 0
+	ime.aiCurrentAction = nil
+}
+
+func normalizeAICandidates(candidates []string) []string {
+	normalized := make([]string, 0, len(candidates))
+	seen := map[string]struct{}{}
+	for _, candidate := range candidates {
+		value := strings.TrimSpace(candidate)
+		value = strings.TrimLeft(value, "-*0123456789.、)） \t")
+		value = strings.TrimSpace(strings.Trim(value, `"'`))
+		if value == "" {
+			continue
+		}
+		if utf8.RuneCountInString(value) > 120 {
+			value = truncateRunes(value, 120)
+		}
+		if _, ok := seen[value]; ok {
+			continue
+		}
+		seen[value] = struct{}{}
+		normalized = append(normalized, value)
+		if len(normalized) == aiCandidateLimit {
+			break
+		}
+	}
+	return normalized
+}
+
+func truncateRunes(s string, limit int) string {
+	if limit <= 0 || utf8.RuneCountInString(s) <= limit {
+		return s
+	}
+	runes := []rune(s)
+	return string(runes[:limit])
+}
+
 func (ime *IME) logShortcutTrace(req *pime.Request, isUp bool, translatedKeyCode, modifiers int, backendRet, handled bool) {
 	if req == nil {
 		return
@@ -385,6 +720,10 @@ func (ime *IME) shouldPassThroughModifierOnKey(req *pime.Request, filterHandled 
 }
 
 func (ime *IME) onKey(req *pime.Request, resp *pime.Response) bool {
+	if ime.aiActive {
+		ime.fillAIResponse(resp)
+		return true
+	}
 	if ime.backend == nil {
 		ime.clearResponse(resp)
 		ime.keyComposing = false
@@ -394,6 +733,7 @@ func (ime *IME) onKey(req *pime.Request, resp *pime.Response) bool {
 	state := ime.backend.State()
 	if state.CommitString != "" {
 		resp.CommitString = state.CommitString
+		ime.rememberAICommit(state.CommitString)
 	}
 	if state.Composition == "" {
 		ime.clearResponse(resp)
@@ -423,6 +763,14 @@ func (ime *IME) onKey(req *pime.Request, resp *pime.Response) bool {
 	return true
 }
 
+func (ime *IME) rememberAICommit(commit string) {
+	commit = strings.TrimSpace(commit)
+	if commit == "" {
+		return
+	}
+	ime.aiPreviousCommit = commit
+}
+
 func (ime *IME) createSession(resp *pime.Response) {
 	if ime.backend == nil {
 		return
@@ -441,6 +789,7 @@ func (ime *IME) createSession(resp *pime.Response) {
 }
 
 func (ime *IME) destroySession(resp *pime.Response) {
+	ime.resetAIState()
 	ime.clearResponse(resp)
 	if ime.backend != nil {
 		ime.backend.ClearComposition()
@@ -627,6 +976,23 @@ func (ime *IME) buildMenu() []map[string]interface{} {
 			{"id": ID_LOG_DIR, "text": "日志文件夹"},
 		}},
 	}
+}
+
+func (ime *IME) AIHotkeyDescription() string {
+	if len(ime.aiActions) == 0 {
+		return fmt.Sprintf("Ctrl+Shift+%s", string(rune(aiHotkeyKeyCode)))
+	}
+	hotkeys := make([]string, 0, len(ime.aiActions))
+	for _, action := range ime.aiActions {
+		if action.Hotkey == "" {
+			continue
+		}
+		hotkeys = append(hotkeys, action.Hotkey)
+	}
+	if len(hotkeys) == 0 {
+		return fmt.Sprintf("Ctrl+Shift+%s", string(rune(aiHotkeyKeyCode)))
+	}
+	return strings.Join(hotkeys, " / ")
 }
 
 func (ime *IME) sharedDir() string {

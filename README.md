@@ -38,7 +38,7 @@ Contributions using AI coding tools are welcomed! However, to ensure code qualit
 
 *   Use `build.bat` to build everything. It builds the launcher, the x86, x64 and ARM64 text service DLLs, and bundles the JavaScript input methods.
 
-    The experimental Go backend (`go-backend\`) is disabled by default and is not packaged in the installer. To include it in the build (requires Go >= 1.21 in `PATH`):
+    The experimental Go backend (`go-backend\`) is disabled by default. It can be included in a local installer as described below. To include it in the build (requires Go >= 1.21 in `PATH`):
 
         build.bat --with-go
 
@@ -60,6 +60,12 @@ Contributions using AI coding tools are welcomed! However, to ensure code qualit
 *   `build.bat` also generates the JavaScript input methods that the installer packages. After it has run, build the installer:
 
         makensis installer\installer.nsi
+
+    For the Go edition, run `build.bat --with-go` first, then explicitly package the staged `go-backend\build\go-backend` runtime:
+
+        makensis /DPIME_BUILD_GO installer\installer.nsi
+
+    This adds Go Meow, Simple Pinyin, Rime and the experimental Fcitx5 module to Full installation. The additional **Go and selected input methods** preset pairs these four with Chewing, Cangjie, Pinyin, Python Rime and emojime. All upstream modules remain selectable. A build without the ARM64X DLL pair is for x86/x64 hosts only. The Go executable targets amd64.
 
     The generated installer is `installer\PIME-<version>-setup.exe`. The manual CMake commands above build only the C++ binaries, so they are not enough on their own.
 
@@ -85,6 +91,10 @@ Contributions using AI coding tools are welcomed! However, to ensure code qualit
 *   Download `PIME-<version>-setup.exe` from [Releases](https://github.com/EasyIME/PIME/releases), or build it as described above.
 *   Run the installer; it requests administrator rights. It installs under `C:\Program Files (x86)\PIME` (or `C:\Program Files\PIME` on 32-bit Windows) and registers the text service for the installed architectures (x86, and x64 or ARM64 on 64-bit Windows).
 *   Do not copy `PIMETextService.dll` by hand or register it with `regsvr32`; a partially registered copy will not work.
+
+## Local development with Go
+
+For a separate x64 development installation, `install.ps1` copies `backends.json`, the launcher, x86/x64 text services, Python, Node and the Go runtime before registration. The text service discovers `input_methods\*\ime.json` from the configured backend directories. Use elevated 64-bit PowerShell after `build.bat --with-go`. The script starts PIMELauncher and adds it to startup. Use `install.ps1 -Uninstall` only for that script-managed installation, not for a setup.exe installation. See [Go configuration](go-backend/README.md) for optional Rime AI actions.
 
 # Uninstall
 *   Open Settings > Apps > Installed apps, select PIME and choose Uninstall, or run `Uninstall.exe` from the install folder.

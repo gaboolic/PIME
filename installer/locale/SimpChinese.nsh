@@ -7,6 +7,20 @@
 
 !insertmacro LANG_STRING INST_TYPE_STD "标准安装"
 !insertmacro LANG_STRING INST_TYPE_FULL "完整安装"
+!insertmacro LANG_STRING ARM64_REQUIRED_MESSAGE "本安装包不含 ARM64X 文本服务。请使用支持 ARM64 的安装包。"
+!ifdef PIME_BUILD_GO
+!insertmacro LANG_STRING INST_TYPE_GO "Go 精简安装"
+!insertmacro LANG_STRING GO_SECTION_GROUP "Go 输入法模块"
+!insertmacro LANG_STRING GO_MEOW "喵喵输入法 (Go)"
+!insertmacro LANG_STRING GO_SIMPLE_PINYIN "简单拼音 (Go)"
+!insertmacro LANG_STRING GO_RIME "中州韵 (Go)"
+!insertmacro LANG_STRING GO_FCITX5 "Fcitx5 (Go)"
+!insertmacro LANG_STRING GO_SECTION_GROUP_DESC "Go 输入法模块"
+!insertmacro LANG_STRING go_meow_DESC "安装 Go 喵喵输入法模块。"
+!insertmacro LANG_STRING go_simple_pinyin_DESC "安装 Go 简单拼音输入法模块。"
+!insertmacro LANG_STRING go_rime_DESC "安装 Go 中州韵输入法模块。"
+!insertmacro LANG_STRING go_fcitx5_DESC "安装 Go Fcitx5 输入法模块。"
+!endif
 !insertmacro LANG_STRING MB_REBOOT_REQUIRED "安装程序需要重新开机来完成卸载。$\r$\n你要立即重新开机吗？ (若你想要在稍后才重新开机请选择「否」)"
 !insertmacro LANG_STRING PRODUCT_PAGE "PIME 项目主页"
 !insertmacro LANG_STRING PRODUCT_PUBLISHER "PIME 开发团队"

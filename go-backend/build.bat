@@ -142,14 +142,12 @@ if exist "%PACKAGE_DIR%\input_methods\rime\brise" (
 REM All Go input methods are compiled into server.exe. Remove copied *.go files from
 REM every staged input_methods subdirectory so source files are not shipped and
 REM `go build ./...` / `go test ./...` do not treat build\ as duplicate Go packages.
-for /d %%D in ("%PACKAGE_DIR%\input_methods\*") do (
-    if exist "%%~fD\*.go" (
-        del /q "%%~fD\*.go" >nul
-        if errorlevel 1 (
-            echo [ERROR] Failed to remove packaged Go source files from "%%~fD"
-            popd
-            exit /b 1
-        )
+for /r "%PACKAGE_DIR%\input_methods" %%F in (*.go) do (
+    del /q "%%~fF" >nul
+    if errorlevel 1 (
+        echo [ERROR] Failed to remove packaged Go source file "%%~fF"
+        popd
+        exit /b 1
     )
 )
 echo [INFO] Removed packaged Go source files
@@ -327,12 +325,12 @@ if exist "%PLUM_INSTALL%" (
     set "WSLENV=plum_dir:rime_dir"
     pushd "%PLUM_DIR%"
     bash rime-install %PLUM_PRESET_TARGET%
-    set "PLUM_EXIT=%ERRORLEVEL%"
-    popd
-    if not "%PLUM_EXIT%"=="0" (
+    if errorlevel 1 (
+        popd
         echo [WARN] plum/rime-install failed; will fall back to Weasel shared data merge.
         exit /b 0
     )
+    popd
     if exist "%PACKAGE_RIME_DATA_DIR%\essay.txt" (
         set "PLUM_DATA_PREPARED=1"
         exit /b 0
@@ -345,12 +343,12 @@ if exist "%PLUM_INSTALL_BAT%" (
     set "rime_dir=%PACKAGE_RIME_DATA_DIR%"
     pushd "%PLUM_DIR%"
     call "%PLUM_INSTALL_BAT%" %PLUM_PRESET_TARGET%
-    set "PLUM_EXIT=%ERRORLEVEL%"
-    popd
-    if not "%PLUM_EXIT%"=="0" (
+    if errorlevel 1 (
+        popd
         echo [WARN] plum/rime-install.bat failed; will fall back to Weasel shared data merge.
         exit /b 0
     )
+    popd
     if exist "%PACKAGE_RIME_DATA_DIR%\essay.txt" (
         set "PLUM_DATA_PREPARED=1"
     ) else (

@@ -30,7 +30,7 @@ let NIME = require('nime');
 // It would pass the client request and previous state that you define.
 // The default state is
 // { env:
-//   { id: '{c5f37da0-274e-4837-9b7c-9bb79fe85d9d}',
+//   { id: '{090f924f-e135-55b2-ae5a-f74e5777d923}',
 //     isWindows8Above: false,
 //     isMetroApp: false,
 //     isUiLess: false,

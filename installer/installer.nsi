@@ -36,6 +36,12 @@
 
 !include "macros.nsh"
 
+!if /FileExists "..\build_arm64\PIMETextService\Release\PIMETextService.dll"
+!if /FileExists "..\build_arm64\PIMETextService\Release\PIMETextService_arm64.dll"
+!define PIME_HAS_ARM64X
+!endif
+!endif
+
 Unicode true ; turn on Unicode (This requires NSIS 3.0)
 SetCompressor /SOLID lzma ; use LZMA for best compression ratio
 SetCompressorDictSize 16 ; larger dictionary size for better compression ratio
@@ -128,7 +134,9 @@ Function uninstallOldVersion
 			${If} ${IsNativeAMD64}
 				!insertmacro UnregisterTextService 64 "$INSTDIR\x64\PIMETextService.dll"
 			${ElseIf} ${IsNativeARM64}
-				!insertmacro UnregisterTextService 64 "$INSTDIR\arm64\PIMETextService.dll"
+				${If} ${FileExists} "$INSTDIR\arm64\PIMETextService.dll"
+					!insertmacro UnregisterTextService 64 "$INSTDIR\arm64\PIMETextService.dll"
+				${EndIf}
 			${EndIf}
 
 			; Remove the launcher from auto-start and clean registry
@@ -143,6 +151,7 @@ Function uninstallOldVersion
 			Delete "$INSTDIR\backends.json"
 			RMDir /r "$INSTDIR\python"
 			RMDir /r "$INSTDIR\node"
+			RMDir /r "$INSTDIR\go-backend"
 
 			; Only exist in earlier versions, but need to delete it.
 			RMDir /r "$INSTDIR\server"
@@ -202,6 +211,13 @@ Function .onInit
 		Quit
 	${EndIf}
 
+!ifndef PIME_HAS_ARM64X
+	${If} ${IsNativeARM64}
+		MessageBox MB_ICONSTOP|MB_OK $(ARM64_REQUIRED_MESSAGE)
+		Quit
+	${EndIf}
+!endif
+
 	; Nothing to check for the C runtime: Windows 10 ships the UCRT in-box, and
 	; PIME ships no VC++ redistributable (the launcher and C++ DLLs are static
 	; and the Python embed carries its own vcruntime140.dll).
@@ -243,10 +259,17 @@ FunctionEnd
 ;Installer Type
 InstType "$(INST_TYPE_STD)"
 InstType "$(INST_TYPE_FULL)"
+!ifdef PIME_BUILD_GO
+InstType "$(INST_TYPE_GO)"
+!endif
 
 ;Installer Sections
 Section $(SECTION_MAIN) SecMain
+!ifdef PIME_BUILD_GO
+	SectionIn 1 2 3 RO
+!else
 	SectionIn 1 2 RO
+!endif
 
 	SetOverwrite on ; overwrite existing files
 	SetOutPath "$INSTDIR"
@@ -262,19 +285,32 @@ Section $(SECTION_MAIN) SecMain
 
 	; Install the launcher responsible to launch the backends
 	File "..\build\PIMELauncher\PIMELauncher.exe"
+!ifdef PIME_BUILD_GO
+	; Install the Go backend executable. Input methods are selected below.
+	SetOutPath "$INSTDIR\go-backend"
+	File "..\go-backend\build\go-backend\server.exe"
+!endif
 SectionEnd
 
 SectionGroup /e $(PYTHON_SECTION_GROUP) python_section_group
 	SectionGroup /e $(PYTHON_CHT_SECTION_GROUP) python_cht_section_group
 		Section $(CHEWING) chewing
+!ifdef PIME_BUILD_GO
+			SectionIn 1 2 3
+!else
 			SectionIn 1 2
+!endif
 			SetOutPath "$INSTDIR\python\input_methods\chewing"
 			File /r "..\python\input_methods\chewing\*.*"
 			StrCpy $INST_PYTHON "True"
 		SectionEnd
 
 		Section $(CHECJ) checj
+!ifdef PIME_BUILD_GO
+			SectionIn 2 3
+!else
 			SectionIn 2
+!endif
 			SetOutPath "$INSTDIR\python\input_methods\checj"
 			File /r "..\python\input_methods\checj\*.*"
 			StrCpy $INST_PYTHON "True"
@@ -316,7 +352,11 @@ SectionGroup /e $(PYTHON_SECTION_GROUP) python_section_group
 		SectionEnd
 
 		Section $(CHEPINYIN) chepinyin
+!ifdef PIME_BUILD_GO
+			SectionIn 2 3
+!else
 			SectionIn 2
+!endif
 			SetOutPath "$INSTDIR\python\input_methods\chepinyin"
 			File /r "..\python\input_methods\chepinyin\*.*"
 			StrCpy $INST_PYTHON "True"
@@ -367,7 +407,11 @@ SectionGroup /e $(PYTHON_SECTION_GROUP) python_section_group
 
 	SectionGroup /e $(PYTHON_CHS_SECTION_GROUP) python_chs_section_group
 		Section $(RIME) rime
+!ifdef PIME_BUILD_GO
+			SectionIn 2 3
+!else
 			SectionIn 2
+!endif
 			SetOutPath "$INSTDIR\python\input_methods\rime"
 			File /r /x "brise" "..\python\input_methods\rime\*.*"
 			SetOutPath "$INSTDIR\python\input_methods\rime\data"
@@ -410,7 +454,11 @@ SectionGroup /e $(NODE_SECTION_GROUP) node_section_group
 		SectionEnd
 
 		Section $(EMOJIME) emojime
+!ifdef PIME_BUILD_GO
+				SectionIn 2 3
+!else
 				SectionIn 2
+!endif
 				SetOutPath "$INSTDIR\node\input_methods\emojime"
 				File /oname=index.js "..\node\input_methods\emojime\dist\index.js"
 				File "..\node\input_methods\emojime\ime.json"
@@ -420,6 +468,36 @@ SectionGroup /e $(NODE_SECTION_GROUP) node_section_group
 	SectionGroupEnd
 SectionGroupEnd
 
+!ifdef PIME_BUILD_GO
+SectionGroup /e $(GO_SECTION_GROUP) go_section_group
+	Section $(GO_MEOW) go_meow
+		SectionIn 2 3
+		SetOutPath "$INSTDIR\go-backend\input_methods\meow"
+		File /r /x "*.go" /x ".git" "..\go-backend\build\go-backend\input_methods\meow\*.*"
+	SectionEnd
+
+	Section $(GO_SIMPLE_PINYIN) go_simple_pinyin
+		SectionIn 2 3
+		SetOutPath "$INSTDIR\go-backend\input_methods\simple_pinyin"
+		File /r /x "*.go" /x ".git" "..\go-backend\build\go-backend\input_methods\simple_pinyin\*.*"
+	SectionEnd
+
+	Section $(GO_RIME) go_rime
+		SectionIn 2 3
+		; Rime shared data is prepared in go-backend\build.bat (optional rime-frost):
+		; https://github.com/gaboolic/rime-frost
+		SetOutPath "$INSTDIR\go-backend\input_methods\rime"
+		File /r /x "*.go" /x ".git" "..\go-backend\build\go-backend\input_methods\rime\*.*"
+	SectionEnd
+
+	Section $(GO_FCITX5) go_fcitx5
+		SectionIn 2 3
+		SetOutPath "$INSTDIR\go-backend\input_methods\fcitx5"
+		File /r /x "*.go" /x ".git" "..\go-backend\build\go-backend\input_methods\fcitx5\*.*"
+	SectionEnd
+SectionGroupEnd
+!endif
+
 Function hideSection
 	${IfNot} ${AtLeastWin8}
 		SectionSetText ${cheeng} ""
@@ -427,7 +505,11 @@ Function hideSection
 FunctionEnd
 
 Section "" Register
+!ifdef PIME_BUILD_GO
+	SectionIn 1 2 3
+!else
 	SectionIn 1 2
+!endif
 	; Install the python backend and input method modules along with an embedable version of python 3.
 	${If} $INST_PYTHON == "True"
 		SetOutPath "$INSTDIR\python"
@@ -459,6 +541,7 @@ Section "" Register
 		SetOutPath "$INSTDIR\x64"
 		File "..\build64\PIMETextService\Release\PIMETextService.dll"
 		!insertmacro RegisterTextService 64 "$INSTDIR\x64\PIMETextService.dll"
+!ifdef PIME_HAS_ARM64X
 	${ElseIf} ${IsNativeARM64} ; This is a native ARM64 Windows system
 		SetOutPath "$INSTDIR\arm64"
 		; ARM64X forwarder DLL (built in build_arm64\PIMETextService\Release\PIMETextService.dll)
@@ -469,6 +552,7 @@ Section "" Register
 		File "/oname=PIMETextService_x64.dll" "..\build64\PIMETextService\Release\PIMETextService.dll"
 		; Register COM objects (only register the ARM64X forwarder DLL)
 		!insertmacro RegisterTextService 64 "$INSTDIR\arm64\PIMETextService.dll"
+!endif
 	${EndIf}
 
 	SetOutPath "$INSTDIR\x86"
@@ -541,6 +625,13 @@ SectionEnd
 	!insertmacro MUI_DESCRIPTION_TEXT ${emojime} $(emojime_DESC)
 	!insertmacro MUI_DESCRIPTION_TEXT ${cheeng} $(cheeng_DESC)
 	!insertmacro MUI_DESCRIPTION_TEXT ${braille_chewing} $(braille_chewing_DESC)
+!ifdef PIME_BUILD_GO
+	!insertmacro MUI_DESCRIPTION_TEXT ${go_section_group} $(GO_SECTION_GROUP_DESC)
+	!insertmacro MUI_DESCRIPTION_TEXT ${go_meow} $(go_meow_DESC)
+	!insertmacro MUI_DESCRIPTION_TEXT ${go_simple_pinyin} $(go_simple_pinyin_DESC)
+	!insertmacro MUI_DESCRIPTION_TEXT ${go_rime} $(go_rime_DESC)
+	!insertmacro MUI_DESCRIPTION_TEXT ${go_fcitx5} $(go_fcitx5_DESC)
+!endif
 !insertmacro MUI_FUNCTION_DESCRIPTION_END
 
 ;Uninstaller Section
@@ -557,7 +648,9 @@ Section "Uninstall"
 	${If} ${IsNativeAMD64}
 		!insertmacro UnregisterTextService 64 "$INSTDIR\x64\PIMETextService.dll"
 	${ElseIf} ${IsNativeARM64}
-		!insertmacro UnregisterTextService 64 "$INSTDIR\arm64\PIMETextService.dll"
+		${If} ${FileExists} "$INSTDIR\arm64\PIMETextService.dll"
+			!insertmacro UnregisterTextService 64 "$INSTDIR\arm64\PIMETextService.dll"
+		${EndIf}
 	${EndIf}
 
 	; Remove auto-start, uninstall, and product keys from registry
@@ -575,6 +668,7 @@ Section "Uninstall"
 
 	RMDir /REBOOTOK /r "$INSTDIR\python"
 	RMDir /REBOOTOK /r "$INSTDIR\node"
+	RMDir /REBOOTOK /r "$INSTDIR\go-backend"
 	Delete "$INSTDIR\backends.json"
 
 	; Delete shortcuts in Start Menu
